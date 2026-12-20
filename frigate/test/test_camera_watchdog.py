@@ -78,3 +78,77 @@ class TestCameraWatchdogStatus(unittest.TestCase):
                 call("entrance/status/record", "online"),
             ],
         )
+
+
+class TestRecordingHealth(unittest.TestCase):
+    def setUp(self):
+        self.watchdog = CameraWatchdog.__new__(CameraWatchdog)
+        self.watchdog.logger = MagicMock()
+        self.watchdog.config = MagicMock()
+        self.watchdog.record_enable_time = None
+        self.watchdog.record_stale_threshold = 120
+        self.watchdog.latest_cache_segment_time = 0
+        self.watchdog.latest_valid_segment_time = 0
+        self.watchdog._send_record_status = MagicMock()
+
+    def test_first_segment_timeout_and_restart_backoff(self):
+        check = self.watchdog._check_recording
+        self.assertFalse(check(100, True))
+        self.assertFalse(check(219, True))
+        self.assertFalse(check(221, False))
+        self.watchdog._send_record_status.assert_called_with("offline", 221)
+        self.assertTrue(check(222, True))
+
+    def test_new_cache_files_without_valid_segments(self):
+        self.watchdog.record_enable_time = 100
+        self.watchdog.latest_cache_segment_time = 299
+        self.assertTrue(self.watchdog._check_recording(300, True))
+        self.watchdog.latest_valid_segment_time = 290
+        self.assertFalse(self.watchdog._check_recording(300, True))
+
+    def test_restart_only_the_process_that_records(self):
+        for shared in (True, False):
+            with (
+                self.subTest(shared=shared),
+                patch("frigate.video.ffmpeg.time.sleep"),
+                patch("frigate.video.ffmpeg.start_or_restart_ffmpeg") as restart,
+                patch("frigate.video.ffmpeg.CameraCaptureRunner") as capture,
+                patch("frigate.video.ffmpeg.LogPipe"),
+            ):
+                w = self.watchdog
+                w.config.enabled = w.was_enabled = True
+                w.config.record.enabled = w.config.record.enabled_in_config = True
+                w.was_record_enabled_in_config = True
+                w.config.detect.fps = 5
+                w.config.ffmpeg_cmds = [{"cmd": ["detect"], "roles": ["detect"]}]
+                if shared:
+                    w.config.ffmpeg_cmds[0]["roles"].append(CameraRoleEnum.record)
+                else:
+                    w.config.ffmpeg_cmds.append(
+                        {"cmd": ["record"], "roles": [CameraRoleEnum.record]}
+                    )
+                w.ffmpeg_other_processes = []
+                w.frame_shape = (10, 10)
+                w.frame_size = 100
+                w.frame_index = w.shm_frame_count = w.sleeptime = 0
+                w.ffmpeg_pid = w.camera_fps = MagicMock(value=5)
+                restart.return_value.pid = 5
+                restart.return_value.poll.return_value = None
+                w.frame_queue = w.skipped_fps = w.reconnects = w.detection_frame = None
+                w.reconnect_timestamps = []
+                w.config_subscriber = MagicMock()
+                w.segment_subscriber = MagicMock()
+                w.segment_subscriber.check_for_update.return_value = (None, None)
+                w.logpipe = MagicMock()
+                w.stop_event = MagicMock()
+                w.stop_event.wait.side_effect = [False, True]
+                w.reset_capture_thread = MagicMock()
+                w.stop_all_ffmpeg = MagicMock()
+                w._send_detect_status = MagicMock()
+                capture.return_value.current_frame.value = float("inf")
+                with patch("frigate.video.ffmpeg.time.time", return_value=100):
+                    w.run()
+                self.assertEqual(w.reset_capture_thread.call_count, int(shared))
+                self.assertEqual(restart.call_count, 1 if shared else 3)
+                if not shared:
+                    self.assertEqual(restart.call_args.args[0], ["record"])
