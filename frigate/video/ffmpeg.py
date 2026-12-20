@@ -6,7 +6,7 @@ import subprocess as sp
 import threading
 import time
 from collections import deque
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 from multiprocessing import Queue, Value
 from multiprocessing.synchronize import Event as MpEvent
 from typing import Any
@@ -164,10 +164,9 @@ class CameraWatchdog(threading.Thread):
 
         self.segment_subscriber = RecordingsDataSubscriber(RecordingsDataTypeEnum.all)
         self.latest_valid_segment_time: float = 0
-        self.latest_invalid_segment_time: float = 0
         self.latest_cache_segment_time: float = 0
-        self.record_enable_time: datetime | None = None
-        self.record_grace_until: datetime | None = None
+        self.record_enable_time: float | None = None
+        self.detect_records = False
 
         # `valid` segments are published with the segment's start time, so the
         # gap between consecutive publishes can reach 2 * segment_time. Pad the
@@ -275,7 +274,7 @@ class CameraWatchdog(threading.Thread):
             self.start_all_ffmpeg()
             # If recording is enabled at startup, set the grace period timer
             if self.config.record.enabled:
-                self.record_enable_time = datetime.now().astimezone(UTC)
+                self.record_enable_time = time.time()
 
         time.sleep(self.sleeptime)
         last_restart_time = datetime.now().timestamp()
@@ -293,10 +292,8 @@ class CameraWatchdog(threading.Thread):
                 self.stop_all_ffmpeg()
                 self.start_all_ffmpeg()
                 self.latest_valid_segment_time = 0
-                self.latest_invalid_segment_time = 0
                 self.latest_cache_segment_time = 0
-                self.record_grace_until = None
-                self.record_enable_time = datetime.now().astimezone(UTC)
+                self.record_enable_time = time.time()
                 last_restart_time = datetime.now().timestamp()
                 continue
 
@@ -308,10 +305,8 @@ class CameraWatchdog(threading.Thread):
 
                     # reset all timestamps and record the enable time for grace period
                     self.latest_valid_segment_time = 0
-                    self.latest_invalid_segment_time = 0
                     self.latest_cache_segment_time = 0
-                    self.record_grace_until = None
-                    self.record_enable_time = datetime.now().astimezone(UTC)
+                    self.record_enable_time = time.time()
                 else:
                     self.logger.debug(f"Disabling camera {self.config.name}")
                     self.stop_all_ffmpeg()
@@ -333,10 +328,8 @@ class CameraWatchdog(threading.Thread):
                     self.stop_all_ffmpeg()
                     self.start_all_ffmpeg()
                     self.latest_valid_segment_time = 0
-                    self.latest_invalid_segment_time = 0
                     self.latest_cache_segment_time = 0
-                    self.record_grace_until = None
-                    self.record_enable_time = datetime.now().astimezone(UTC)
+                    self.record_enable_time = time.time()
                     last_restart_time = datetime.now().timestamp()
                 self.was_record_enabled_in_config = record_enabled_in_config
                 continue
@@ -362,17 +355,16 @@ class CameraWatchdog(threading.Thread):
                         self.logger.warning(
                             f"Invalid recording segment detected for {camera} at {segment_time}"
                         )
-                        self.latest_invalid_segment_time = segment_time
                     elif topic.endswith(RecordingsDataTypeEnum.valid.value):
                         self.logger.debug(
                             f"Latest valid recording segment time on {camera}: {segment_time}"
                         )
                         self.latest_valid_segment_time = segment_time
-                    elif topic.endswith(RecordingsDataTypeEnum.latest.value):
-                        if segment_time is not None:
-                            self.latest_cache_segment_time = segment_time
-                        else:
-                            self.latest_cache_segment_time = 0
+                    elif (
+                        topic.endswith(RecordingsDataTypeEnum.latest.value)
+                        and segment_time is not None
+                    ):
+                        self.latest_cache_segment_time = segment_time
 
             now = datetime.now().timestamp()
 
@@ -416,102 +408,35 @@ class CameraWatchdog(threading.Thread):
                 self._send_detect_status("online", now)
                 self.fps_overflow_count = 0
 
+            if not self.config.record.enabled:
+                self.record_enable_time = None
+            elif (
+                self.detect_records
+                and self.capture_thread.is_alive()
+                and last_restart_time != now
+                and self._check_recording(now, can_restart)
+            ):
+                self._send_detect_status("offline", now)
+                self.reset_capture_thread()
+                last_restart_time = now
+
             for p in self.ffmpeg_other_processes:
-                poll = p["process"].poll()
-
-                if self.config.record.enabled and "record" in p["roles"]:
-                    now_utc = datetime.now().astimezone(UTC)
-
-                    # ffmpeg needs time to create a first segment after
-                    # recording is enabled and after a restart
-                    in_grace_period = (
-                        self.record_enable_time is not None
-                        and (now_utc - self.record_enable_time)
-                        < timedelta(seconds=RECORD_GRACE_SECONDS)
-                    ) or (
-                        self.record_grace_until is not None
-                        and now_utc < self.record_grace_until
-                    )
-
-                    latest_cache_dt = (
-                        datetime.fromtimestamp(self.latest_cache_segment_time, tz=UTC)
-                        if self.latest_cache_segment_time > 0
-                        else now_utc - timedelta(seconds=1)
-                    )
-
-                    latest_valid_dt = (
-                        datetime.fromtimestamp(self.latest_valid_segment_time, tz=UTC)
-                        if self.latest_valid_segment_time > 0
-                        else now_utc - timedelta(seconds=1)
-                    )
-
-                    latest_invalid_dt = (
-                        datetime.fromtimestamp(self.latest_invalid_segment_time, tz=UTC)
-                        if self.latest_invalid_segment_time > 0
-                        else now_utc - timedelta(seconds=1)
-                    )
-
-                    # ensure segments are still being created and that they have valid video data
-                    # Skip checks during grace period to allow segments to start being created
-                    stale_window = timedelta(seconds=self.record_stale_threshold)
-                    cache_stale = not in_grace_period and now_utc > (
-                        latest_cache_dt + stale_window
-                    )
-                    valid_stale = not in_grace_period and now_utc > (
-                        latest_valid_dt + stale_window
-                    )
-                    invalid_stale_condition = (
-                        self.latest_invalid_segment_time > 0
-                        and not in_grace_period
-                        and now_utc > (latest_invalid_dt + stale_window)
-                        and self.latest_valid_segment_time
-                        <= self.latest_invalid_segment_time
-                    )
-                    invalid_stale = invalid_stale_condition
-                    stale = cache_stale or valid_stale or invalid_stale
-
-                    if stale and can_restart:
-                        if cache_stale:
-                            reason = "No new recording segments were created"
-                        elif valid_stale:
-                            reason = "No new valid recording segments were created"
-                        else:  # invalid_stale
-                            reason = (
-                                "No valid segments created since last invalid segment"
-                            )
-
-                        self.logger.error(
-                            f"{reason} for {self.config.name} in the last {self.record_stale_threshold}s. Restarting the ffmpeg record process..."
-                        )
-                        p["process"] = start_or_restart_ffmpeg(
-                            p["cmd"],
-                            self.logger,
-                            p["logpipe"],
-                            ffmpeg_process=p["process"],
-                        )
-
-                        self._send_roles_offline(p["roles"], now)
-
-                        self.record_grace_until = now_utc + timedelta(
-                            seconds=RECORD_GRACE_SECONDS
-                        )
-                        last_restart_time = now
-
-                        continue
-                    elif not stale:
-                        if poll is None:
-                            self._send_record_status("online", now)
-                        p["latest_segment_time"] = self.latest_cache_segment_time
-
-                if poll is None:
+                crashed = p["process"].poll() is not None
+                recording = self.config.record.enabled and "record" in p["roles"]
+                if not crashed and not (
+                    recording and self._check_recording(now, can_restart)
+                ):
                     continue
 
                 self._send_roles_offline(p["roles"], now)
-
-                p["logpipe"].dump()
+                if crashed:
+                    p["logpipe"].dump()
                 p["process"] = start_or_restart_ffmpeg(
                     p["cmd"], self.logger, p["logpipe"], ffmpeg_process=p["process"]
                 )
+                if recording:
+                    self.record_enable_time = time.time()
+                    last_restart_time = now
 
             # Prune expired reconnect timestamps
             now = datetime.now().timestamp()
@@ -554,10 +479,40 @@ class CameraWatchdog(threading.Thread):
         self.config_subscriber.stop()
         self.segment_subscriber.stop()
 
+    def _check_recording(self, now: float, can_restart: bool) -> bool:
+        """Report recording health and request a restart for stalled output."""
+        if self.record_enable_time is None:
+            self.record_enable_time = now
+
+        # A missing first segment must age from startup, even if the cache
+        # stays empty. Ignore timestamps from before the last restart.
+        cutoff = now - max(RECORD_GRACE_SECONDS, self.record_stale_threshold)
+        if self.record_enable_time < cutoff:
+            if self.latest_cache_segment_time < cutoff:
+                reason = "No new recording segments"
+            elif self.latest_valid_segment_time < cutoff:
+                reason = "No new valid recording segments"
+            else:
+                reason = None
+            if reason:
+                self._send_record_status("offline", now)
+                if can_restart:
+                    self.logger.error(
+                        "%s for %s. Restarting ffmpeg...", reason, self.config.name
+                    )
+                return can_restart
+
+        self._send_record_status("online", now)
+        return False
+
     def start_ffmpeg_detect(self):
-        ffmpeg_cmd = [
-            c["cmd"] for c in self.config.ffmpeg_cmds if "detect" in c["roles"]
-        ][0]
+        detect = next(c for c in self.config.ffmpeg_cmds if "detect" in c["roles"])
+        ffmpeg_cmd = detect["cmd"]
+        self.detect_records = "record" in detect["roles"]
+        if self.detect_records:
+            self.record_enable_time = (
+                time.time() if self.config.record.enabled else None
+            )
         self.ffmpeg_detect_process = start_or_restart_ffmpeg(
             ffmpeg_cmd, self.logger, self.logpipe, self.frame_size
         )
