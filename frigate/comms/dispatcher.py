@@ -536,6 +536,19 @@ class Dispatcher:
 
     def _on_detect_command(self, camera_name: str, payload: str) -> None:
         """Callback for detect topic."""
+        self._set_detection(camera_name, payload, persist=True)
+
+    def apply_scheduled_detection(self, camera_name: str, enabled: bool) -> None:
+        """Broadcast the scheduled state without replacing the manual setting."""
+        # Startup and config reload can change motion in the local config
+        # before the workers and retained MQTT state receive that change.
+        if enabled:
+            self._on_motion_command(camera_name, "ON")
+        self._set_detection(camera_name, "ON" if enabled else "OFF", persist=False)
+        if not enabled and not self.config.cameras[camera_name].motion.enabled:
+            self._on_motion_command(camera_name, "OFF")
+
+    def _set_detection(self, camera_name: str, payload: str, *, persist: bool) -> None:
         detect_settings = self.config.cameras[camera_name].detect
         motion_settings = self.config.cameras[camera_name].motion
 
@@ -565,7 +578,8 @@ class Dispatcher:
             CameraConfigUpdateTopic(CameraConfigUpdateEnum.detect, camera_name),
             detect_settings,
         )
-        self._runtime_state.set(camera_name, "detect", detect_settings.enabled)
+        if persist:
+            self._runtime_state.set(camera_name, "detect", detect_settings.enabled)
         self.publish(f"{camera_name}/detect/state", payload, retain=True)
 
     def _on_enabled_command(self, camera_name: str, payload: str) -> None:

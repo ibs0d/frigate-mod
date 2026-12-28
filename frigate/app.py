@@ -49,6 +49,7 @@ from frigate.debug_replay import (
     DebugReplayManager,
     cleanup_replay_cameras,
 )
+from frigate.detection_schedule import DetectionScheduler, scheduled_states
 from frigate.embeddings import EmbeddingProcess, EmbeddingsContext
 from frigate.events.audio import AudioProcessor
 from frigate.events.cleanup import EventCleanup
@@ -598,6 +599,11 @@ class FrigateApp:
         # snapshots the base config that profile deactivation resets to
         self.profile_manager.restore_persisted_profile_to_config()
         self.dispatcher.reapply_runtime_state_to_config()
+        for name, enabled in scheduled_states(self.config).items():
+            camera = self.config.cameras[name]
+            camera.detect.enabled = enabled
+            if enabled:
+                camera.motion.enabled = True
 
         self.init_embeddings_client()
         self.start_video_output_processor()
@@ -617,6 +623,9 @@ class FrigateApp:
         # before the config can be corrected, and for the retained MQTT states
         self.profile_manager.restore_persisted_profile()
         self.dispatcher.restore_runtime_state()
+        self.detection_scheduler = DetectionScheduler(self.dispatcher, self.stop_event)
+        self.detection_scheduler.update()
+        self.detection_scheduler.start()
 
         self.init_auth()
 
@@ -697,6 +706,7 @@ class FrigateApp:
         self.review_segment_process.terminate()
         self.review_segment_process.join()
 
+        self.detection_scheduler.join()
         self.dispatcher.stop()
         self.ptz_autotracker_thread.join()
 

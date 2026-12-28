@@ -295,6 +295,18 @@ ffmpeg:
   # Optional: Set the index of the GPU to use for hardware acceleration. (default: shown below)
   gpu: 0
 
+# Optional: Weekly object detection schedule (default: []).
+# Use ui.timezone or the server's local time if unset.
+# Detection runs within the union of enabled windows and stops outside them.
+# Cameras with no enabled windows keep their normal settings.
+# A manual override lasts until the next scheduled state change or config reload.
+detection_schedule:
+  - enabled: true
+    cameras: [front_door, driveway] # Use ["*"] for all cameras, including future ones
+    days: [0, 1, 2, 3, 4] # Start days, Monday = 0 through Sunday = 6
+    start: "20:00" # Inclusive
+    end: "08:00" # Exclusive, next morning. Equal times cover 24 hours.
+
 # Optional: Detect configuration
 # NOTE: Can be overridden at the camera level
 detect:

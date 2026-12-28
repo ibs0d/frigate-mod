@@ -205,6 +205,12 @@ class TestHandlersPersistViaSet(unittest.TestCase):
         self.dispatcher._on_detect_command("front_door", "ON")
         self.assertEqual(self._stored_state(), {"front_door": {"detect": True}})
 
+    def test_schedule_does_not_replace_manual_value(self) -> None:
+        self.dispatcher._on_detect_command("front_door", "OFF")
+        self.dispatcher.apply_scheduled_detection("front_door", True)
+        self.assertTrue(self.cameras["front_door"].detect.enabled)
+        self.assertEqual(self._stored_state(), {"front_door": {"detect": False}})
+
     def test_recordings_handler_persists(self) -> None:
         self.dispatcher._on_recordings_command("front_door", "ON")
         self.assertEqual(self._stored_state(), {"front_door": {"recordings": True}})
@@ -392,6 +398,8 @@ class TestStartupAppliesConfigLayersBeforeWorkersStart(unittest.TestCase):
 
         with (
             patch("frigate.app.set_file_limit"),
+            patch("frigate.app.DetectionScheduler"),
+            patch("frigate.app.scheduled_states", return_value={}),
             patch("frigate.app.cleanup_replay_cameras"),
             patch("frigate.app.reap_stale_exports"),
             patch("frigate.app.create_fastapi_app"),

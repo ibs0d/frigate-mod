@@ -46,6 +46,7 @@ import MasksAndZonesView from "@/views/settings/MasksAndZonesView";
 import UsersView from "@/views/settings/UsersView";
 import RolesView from "@/views/settings/RolesView";
 import UiSettingsView from "@/views/settings/UiSettingsView";
+import DetectionScheduleView from "@/views/settings/DetectionScheduleView";
 import ProfilesView from "@/views/settings/ProfilesView";
 import FrigatePlusSettingsView from "@/views/settings/FrigatePlusSettingsView";
 import MediaSyncSettingsView from "@/views/settings/MediaSyncSettingsView";
@@ -126,6 +127,7 @@ const allSettingsViews = [
   "uiSettings",
   "profiles",
   "globalDetect",
+  "detectionSchedule",
   "globalRecording",
   "globalSnapshots",
   "globalFfmpeg",
@@ -315,6 +317,7 @@ const settingsGroups = [
       { key: "profiles", component: ProfilesView },
       { key: "cameraManagement", component: CameraManagementView },
       { key: "globalDetect", component: GlobalDetectSettingsPage },
+      { key: "detectionSchedule", component: DetectionScheduleView },
       { key: "globalObjects", component: GlobalObjectsSettingsPage },
       { key: "globalMotion", component: GlobalMotionSettingsPage },
       { key: "globalFfmpeg", component: GlobalFfmpegSettingsPage },

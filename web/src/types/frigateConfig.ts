@@ -396,7 +396,16 @@ export type GenAIAgentConfig = {
   runtime_options?: Record<string, unknown>;
 };
 
+export type DetectionWindow = {
+  enabled: boolean;
+  cameras: string[];
+  days: number[];
+  start: string;
+  end: string;
+};
+
 export interface FrigateConfig {
+  detection_schedule?: DetectionWindow[];
   version: string;
   safe_mode: boolean;
 

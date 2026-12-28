@@ -5,6 +5,7 @@ import json
 import logging
 import os
 from typing import Any, Self
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import numpy as np
 from pydantic import (
@@ -20,6 +21,7 @@ from ruamel.yaml import YAML
 # from typing_extensions import Self
 
 from frigate.const import RECORD_DIR, REGEX_JSON
+from frigate.detection_schedule import DetectionWindow
 from frigate.detectors import DetectorConfig, ModelConfig
 from frigate.detectors.detector_config import BaseDetectorConfig
 from frigate.plus import PlusApi
@@ -602,6 +604,12 @@ class FrigateConfig(FrigateBaseModel):
         description="License plate recognition settings including detection thresholds, formatting, and known plates.",
     )
 
+    detection_schedule: list[DetectionWindow] = Field(
+        default_factory=list,
+        title="Detection schedule",
+        description="Weekly object detection windows by camera, in the UI time zone or server local time.",
+    )
+
     camera_groups: dict[str, CameraGroupConfig] = Field(
         default_factory=dict,
         title="Camera groups",
@@ -637,6 +645,12 @@ class FrigateConfig(FrigateBaseModel):
         # Ensure self._plus_api is set, if no explicit value is provided.
         if self._plus_api is None:
             self._plus_api = PlusApi()
+
+        if self.detection_schedule and self.ui.timezone:
+            try:
+                ZoneInfo(self.ui.timezone)
+            except ZoneInfoNotFoundError as exc:
+                raise ValueError("Unknown UI time zone for detection schedule") from exc
 
         # set notifications state
         self.notifications.enabled_in_config = self.notifications.enabled
