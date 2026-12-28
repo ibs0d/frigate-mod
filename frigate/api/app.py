@@ -302,6 +302,7 @@ def config(request: Request):
     # remove environment_vars for non-admin users
     if request.headers.get("remote-role") != "admin":
         config.pop("environment_vars", None)
+        config.pop("detection_schedule", None)
 
     # redact mqtt credentials
     redact_credential(config["mqtt"], "password")
