@@ -2,7 +2,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import axios from "axios";
 import { expect, it, vi, afterEach } from "vitest";
-import DetectionScheduleView from "./DetectionScheduleView";
+import DetectionScheduleView, { GuardCardsView } from "./DetectionScheduleView";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: "ru" } }),
@@ -72,3 +72,40 @@ it.each([
     }
   },
 );
+
+it("saves an explicit away list independently of mandatory all-camera periods", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const put = vi.spyOn(axios, "put").mockResolvedValue({});
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const button = (text: string) =>
+    Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes(text),
+    )!;
+  try {
+    act(() => root.render(<GuardCardsView />));
+    act(() =>
+      container.querySelector<HTMLButtonElement>('[role="switch"]')!.click(),
+    );
+    act(() =>
+      container
+        .querySelector<HTMLInputElement>('input[type="checkbox"]')!
+        .click(),
+    );
+    act(() => button("add").click());
+    await act(async () => button("save").click());
+    expect(put).toHaveBeenCalledWith("config/set", {
+      requires_restart: 0,
+      config_data: {
+        guard_cards: {
+          enabled: true,
+          timeout_minutes: 30,
+          away_cameras: ["gate"],
+          periods: [expect.objectContaining({ cameras: ["*"] })],
+        },
+      },
+    });
+  } finally {
+    act(() => root.unmount());
+  }
+});

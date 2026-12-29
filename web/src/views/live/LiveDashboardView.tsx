@@ -1,3 +1,4 @@
+import { useGuardCards } from "./useGuardCards";
 import { useFrigateReviews } from "@/api/ws";
 import Logo from "@/components/Logo";
 import { CameraGroupSelector } from "@/components/filter/CameraGroupSelector";
@@ -127,16 +128,27 @@ export default function LiveDashboardView({
       .join(",");
   }, [cameras, cameraGroup, config, includeBirdseye, allowedCameras]);
 
-  const { data: allEvents, mutate: updateEvents } = useSWR<ReviewSegment[]>([
-    "review",
-    {
-      limit: 10,
-      severity: "alert",
-      reviewed: 0,
-      cameras: alertCameras,
-    },
-  ]);
+  const { auth } = useContext(AuthContext);
+  const guard = useGuardCards(
+    isVahtaRole ? auth.user?.username : undefined,
+    allowedCameras,
+    !!covered || !!clip || isEditMode,
+  );
+  const { data: allEvents, mutate: refreshDefault } = useSWR<ReviewSegment[]>(
+    guard.managed
+      ? null
+      : [
+          "review",
+          {
+            limit: 10,
+            severity: "alert",
+            reviewed: 0,
+            cameras: alertCameras,
+          },
+        ],
+  );
 
+  const updateEvents = guard.managed ? guard.refresh : refreshDefault;
   useEffect(() => {
     if (!eventUpdate) {
       return;
@@ -164,7 +176,7 @@ export default function LiveDashboardView({
     }
   }, [eventUpdate, updateEvents]);
 
-  const events = useMemo(() => {
+  const defaultEvents = useMemo(() => {
     if (!allEvents) {
       return [];
     }
@@ -174,6 +186,8 @@ export default function LiveDashboardView({
     const cutoff = date.getTime() / 1000;
     return allEvents.filter((event) => event.start_time > cutoff);
   }, [allEvents]);
+
+  const events = guard.managed ? guard.events : defaultEvents;
 
   // camera live views
 
@@ -405,6 +419,7 @@ export default function LiveDashboardView({
 
   return (
     <div
+      {...guard.handlers}
       inert={covered}
       className={cn(
         "scrollbar-container size-full select-none overflow-y-auto px-1 pt-2 md:p-2",
@@ -487,8 +502,31 @@ export default function LiveDashboardView({
               onViewed={updateEvents}
             />
           )}
+          {(guard.required || guard.period || guard.failed) && (
+            <div
+              role="status"
+              className="sticky top-0 z-20 mb-2 flex flex-wrap items-center gap-4 rounded-md bg-background px-3 py-1 text-sm font-medium"
+            >
+              {guard.required && <span>{t("guard.required")}</span>}
+              {guard.period && (
+                <span className="text-amber-600 dark:text-amber-400">
+                  {t(guard.active ? "guard.active" : "guard.summary")} ·{" "}
+                  {guard.timer} · {t("guard.unread")}{" "}
+                  {guard.isLoading || guard.failed ? "…" : guard.unread}
+                </span>
+              )}
+              {guard.failed && (
+                <span className="text-danger">{t("guard.failed")}</span>
+              )}
+              {guard.period && !guard.active && (
+                <Button size="sm" onClick={guard.clear}>
+                  {t("guard.close")}
+                </Button>
+              )}
+            </div>
+          )}
           {events.length > 0 && (
-            <ScrollArea>
+            <ScrollArea data-alert-cards="">
               <TooltipProvider>
                 <div className="flex items-center gap-2 px-1">
                   {events.map((event) => {

@@ -2,7 +2,7 @@
 
 import logging
 import threading
-from datetime import datetime
+from datetime import datetime, timedelta
 from multiprocessing.synchronize import Event as MpEvent
 from typing import TYPE_CHECKING, Annotated
 from zoneinfo import ZoneInfo
@@ -37,6 +37,59 @@ class DetectionWindow(BaseModel):
         return (day in self.days and clock >= self.start) or (
             (day - 1) % 7 in self.days and clock < self.end
         )
+
+
+class GuardCards(BaseModel):
+    """Dashboard visibility only. Never change camera or recording state."""
+
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool = False
+    periods: list[DetectionWindow] = Field(default_factory=list)
+    away_cameras: list[str] = Field(default_factory=list)
+    timeout_minutes: int = Field(default=30, ge=0, le=1440)
+
+
+def guard_card_status(
+    config: "FrigateConfig", allowed: list[str], now: datetime | None = None
+) -> dict:
+    settings = config.guard_cards
+    if not settings.enabled:
+        return {"enabled": False}
+
+    if now is None:
+        zone = config.ui.timezone
+        now = datetime.now(ZoneInfo(zone) if zone else None)
+    eligible = {
+        name
+        for name in allowed
+        if name in config.cameras and not name.startswith(REPLAY_CAMERA_PREFIX)
+    }
+    starts: dict[str, float] = {}
+    clock = now.strftime("%H:%M")
+    for period in settings.periods:
+        if not period.enabled or not period.contains(now.weekday(), clock):
+            continue
+        hour, minute = map(int, period.start.split(":"))
+        start = now.replace(hour=hour, minute=minute, second=0, microsecond=0, fold=0)
+        if clock < period.start:
+            start -= timedelta(days=1)
+        names = (
+            eligible if "*" in period.cameras else eligible.intersection(period.cameras)
+        )
+        for name in names:
+            camera = config.cameras[name]
+            if camera.enabled and camera.detect.enabled:
+                starts[name] = min(
+                    starts.get(name, start.timestamp()), start.timestamp()
+                )
+
+    return {
+        "enabled": True,
+        "now": now.timestamp(),
+        "starts": starts,
+        "away": sorted(eligible.intersection(settings.away_cameras)),
+        "timeout": settings.timeout_minutes,
+    }
 
 
 def scheduled_states(
