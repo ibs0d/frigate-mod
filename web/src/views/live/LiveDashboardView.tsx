@@ -487,7 +487,7 @@ export default function LiveDashboardView({
               onViewed={updateEvents}
             />
           )}
-          {(!fullscreen || isVahtaRole) && events && events.length > 0 && (
+          {events.length > 0 && (
             <ScrollArea>
               <TooltipProvider>
                 <div className="flex items-center gap-2 px-1">
