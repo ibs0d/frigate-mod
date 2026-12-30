@@ -48,6 +48,7 @@ from frigate.config.camera.updater import (
     CameraConfigUpdateTopic,
 )
 from frigate.const import REDACTED_CREDENTIAL_SENTINEL
+from frigate.detection_schedule import guard_card_status
 from frigate.ffmpeg_presets import FFMPEG_HWACCEL_VAAPI, _gpu_selector
 from frigate.genai import PROVIDERS, load_providers
 from frigate.jobs.media_sync import (
@@ -115,6 +116,14 @@ def config_schema(request: Request):
 )
 def version():
     return VERSION
+
+
+@router.get("/guard_cards", dependencies=[Depends(allow_any_authenticated())])
+def guard_cards(
+    request: Request,
+    allowed_cameras: list[str] = Depends(get_allowed_cameras_for_filter),
+):
+    return guard_card_status(request.app.frigate_config, allowed_cameras)
 
 
 @router.get("/stats", dependencies=[Depends(allow_any_authenticated())])
@@ -303,6 +312,7 @@ def config(request: Request):
     if request.headers.get("remote-role") != "admin":
         config.pop("environment_vars", None)
         config.pop("detection_schedule", None)
+        config.pop("guard_cards", None)
 
     # redact mqtt credentials
     redact_credential(config["mqtt"], "password")

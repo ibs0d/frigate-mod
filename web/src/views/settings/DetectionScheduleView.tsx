@@ -8,7 +8,11 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { isReplayCamera } from "@/utils/cameraUtil";
 import { resolveCameraName } from "@/hooks/use-camera-friendly-name";
-import type { DetectionWindow, FrigateConfig } from "@/types/frigateConfig";
+import type {
+  DetectionWindow,
+  FrigateConfig,
+  GuardCards,
+} from "@/types/frigateConfig";
 
 const week = [0, 1, 2, 3, 4, 5, 6];
 
@@ -18,38 +22,63 @@ function toggle<T>(values: T[], value: T) {
     : [...values, value];
 }
 
+export function GuardCardsView() {
+  return <ScheduleEditor guard />;
+}
 export default function DetectionScheduleView() {
+  return <ScheduleEditor guard={false} />;
+}
+function ScheduleEditor({ guard }: { guard: boolean }) {
   const { t, i18n } = useTranslation("views/settings", {
     keyPrefix: "schedule",
   });
   const { data: config, mutate } = useSWR<FrigateConfig>("config");
   const [draft, setDraft] = useState<DetectionWindow[]>();
+  const [options, setOptions] = useState<GuardCards>();
   const [saving, setSaving] = useState(false);
   if (!config) return null;
-  const rules = draft ?? config.detection_schedule ?? [];
+  const settings = options ??
+    config.guard_cards ?? {
+      enabled: false,
+      periods: [],
+      away_cameras: [],
+      timeout_minutes: 30,
+    };
+  const rules =
+    draft ?? (guard ? settings.periods : config.detection_schedule) ?? [];
+  const dirty = !!draft || !!options;
+  function reset() {
+    setDraft(undefined);
+    setOptions(undefined);
+  }
   const cameras = Object.keys(config.cameras).filter(
     (id) => !isReplayCamera(id),
   );
-  const invalid = rules.some(
-    (rule) =>
-      !rule.days.length || !rule.cameras.length || !rule.start || !rule.end,
-  );
+  const invalid =
+    (guard &&
+      (!Number.isInteger(settings.timeout_minutes) ||
+        settings.timeout_minutes < 0 ||
+        settings.timeout_minutes > 1440)) ||
+    rules.some(
+      (rule) =>
+        !rule.days.length || !rule.cameras.length || !rule.start || !rule.end,
+    );
   const change = (index: number, patch: Partial<DetectionWindow>) =>
     setDraft(rules.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   const weekday = new Intl.DateTimeFormat(i18n.language, { weekday: "short" });
   async function save() {
-    if (!draft || invalid || !config) return;
+    if (!dirty || invalid || !config) return;
+    const changes = guard
+      ? { guard_cards: { ...settings, periods: rules } }
+      : { detection_schedule: rules };
     setSaving(true);
     try {
       await axios.put("config/set", {
         requires_restart: 0,
-        config_data: { detection_schedule: draft },
+        config_data: changes,
       });
-      await mutate(
-        { ...config, detection_schedule: draft },
-        { revalidate: false },
-      );
-      setDraft(undefined);
+      await mutate({ ...config, ...changes }, { revalidate: false });
+      reset();
       toast.success(t("saved"));
     } catch (error) {
       toast.error(t("error"), {
@@ -63,14 +92,78 @@ export default function DetectionScheduleView() {
   }
   return (
     <div className="mx-auto max-w-4xl space-y-4 p-3 text-sm">
-      <h2 className="text-xl font-semibold">{t("title")}</h2>
+      <h2 className="text-xl font-semibold">
+        {t(guard ? "guardTitle" : "title")}
+      </h2>
       <p>
-        {t("help")} {t("manual")}
+        {guard ? (
+          t("guardHelp")
+        ) : (
+          <>
+            {t("help")} {t("manual")}
+          </>
+        )}
       </p>
       <p className="text-muted-foreground">
         {t("zone")} · {config.ui.timezone || t("local")}
       </p>
       <fieldset disabled={saving} className="min-w-0 space-y-4">
+        {guard && (
+          <>
+            <label className="flex items-center gap-2">
+              <Switch
+                checked={settings.enabled}
+                onCheckedChange={(enabled) =>
+                  setOptions({ ...settings, enabled })
+                }
+              />
+              {t("manage")}
+            </label>
+            <section className="space-y-3 rounded-lg border p-4">
+              <h3 className="font-semibold">{t("away")}</h3>
+              <p>{t("awayHelp")}</p>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {cameras.map((id) => (
+                  <label key={id} className="flex items-center gap-2 break-all">
+                    <input
+                      type="checkbox"
+                      checked={settings.away_cameras.includes(id)}
+                      onChange={() =>
+                        setOptions({
+                          ...settings,
+                          away_cameras: toggle(settings.away_cameras, id),
+                        })
+                      }
+                    />
+                    {resolveCameraName(config, id)}
+                  </label>
+                ))}
+              </div>
+              <label className="flex flex-wrap items-center gap-2">
+                {t("timeout")}
+                <Input
+                  type="number"
+                  className="w-24"
+                  min={0}
+                  max={1440}
+                  value={
+                    Number.isNaN(settings.timeout_minutes)
+                      ? ""
+                      : settings.timeout_minutes
+                  }
+                  onChange={(e) =>
+                    setOptions({
+                      ...settings,
+                      timeout_minutes: e.target.valueAsNumber,
+                    })
+                  }
+                />
+              </label>
+            </section>
+            <h3 className="font-semibold">{t("required")}</h3>
+            <p>{t("requiredHelp")}</p>
+          </>
+        )}
         {!rules.length && (
           <p className="rounded-lg border border-dashed p-6 text-center">
             {t("empty")}
@@ -212,7 +305,7 @@ export default function DetectionScheduleView() {
               ...rules,
               {
                 enabled: true,
-                cameras: [],
+                cameras: guard ? ["*"] : [],
                 days: week,
                 start: "20:00",
                 end: "08:00",
@@ -222,7 +315,7 @@ export default function DetectionScheduleView() {
         >
           + {t("add")}
         </Button>
-        {draft && (
+        {dirty && (
           <div className="sticky bottom-0 flex flex-wrap items-center gap-2 border-t bg-background py-3">
             {invalid && (
               <span className="mr-auto text-danger">{t("invalid")}</span>
@@ -234,7 +327,7 @@ export default function DetectionScheduleView() {
             >
               {t("save")}
             </Button>
-            <Button onClick={() => setDraft(undefined)}>{t("cancel")}</Button>
+            <Button onClick={reset}>{t("cancel")}</Button>
           </div>
         )}
       </fieldset>

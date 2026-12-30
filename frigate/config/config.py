@@ -21,7 +21,7 @@ from ruamel.yaml import YAML
 # from typing_extensions import Self
 
 from frigate.const import RECORD_DIR, REGEX_JSON
-from frigate.detection_schedule import DetectionWindow
+from frigate.detection_schedule import DetectionWindow, GuardCards
 from frigate.detectors import DetectorConfig, ModelConfig
 from frigate.detectors.detector_config import BaseDetectorConfig
 from frigate.plus import PlusApi
@@ -604,6 +604,7 @@ class FrigateConfig(FrigateBaseModel):
         description="License plate recognition settings including detection thresholds, formatting, and known plates.",
     )
 
+    guard_cards: GuardCards = Field(default_factory=GuardCards)
     detection_schedule: list[DetectionWindow] = Field(
         default_factory=list,
         title="Detection schedule",
@@ -646,7 +647,7 @@ class FrigateConfig(FrigateBaseModel):
         if self._plus_api is None:
             self._plus_api = PlusApi()
 
-        if self.detection_schedule and self.ui.timezone:
+        if (self.detection_schedule or self.guard_cards.enabled) and self.ui.timezone:
             try:
                 ZoneInfo(self.ui.timezone)
             except ZoneInfoNotFoundError as exc:

@@ -1,5 +1,13 @@
 {
   "schedule": {
+    "guardTitle": "Guard alert cards",
+    "guardHelp": "Only applies to vahta. Detection and recording stay unchanged. Turn off to restore normal dashboard cards.",
+    "manage": "Manage guard alert cards",
+    "away": "Away mode",
+    "awayHelp": "Select only the cameras needed during breaks. Middle-click the grid to start or end a break. Leave empty to disable this shortcut. Enable detection, recording and alerts on these cameras first.",
+    "timeout": "Auto-end in minutes (0–1440, 0 disables timer)",
+    "required": "Mandatory display schedule",
+    "requiredHelp": "During these periods, alerts appear for selected cameras with active detection. Outside these hours only away alerts appear. No periods means no mandatory display.",
     "title": "Detection schedule",
     "zone": "Time zone",
     "local": "server local time",
@@ -79,6 +87,7 @@
     "ui": "UI",
     "uiSettings": "UI settings",
     "profiles": "Profiles",
+    "guardCards": "Guard alert cards",
     "detectionSchedule": "Detection schedule",
     "globalDetect": "Object detection",
     "globalRecording": "Recording",

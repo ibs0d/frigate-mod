@@ -404,7 +404,15 @@ export type DetectionWindow = {
   end: string;
 };
 
+export type GuardCards = {
+  enabled: boolean;
+  periods: DetectionWindow[];
+  away_cameras: string[];
+  timeout_minutes: number;
+};
+
 export interface FrigateConfig {
+  guard_cards?: GuardCards;
   detection_schedule?: DetectionWindow[];
   version: string;
   safe_mode: boolean;

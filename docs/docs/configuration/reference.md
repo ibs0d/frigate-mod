@@ -295,6 +295,23 @@ ffmpeg:
   # Optional: Set the index of the GPU to use for hardware acceleration. (default: shown below)
   gpu: 0
 
+# Optional: Alert cards on vahta dashboards. Does not enable detection or recording.
+# Leave disabled for the standard dashboard. When enabled, outside mandatory
+# periods only alerts from the selected away cameras appear during a break.
+guard_cards:
+  enabled: false
+  # Middle-click a live tile to start/end a break. An empty list disables the shortcut.
+  away_cameras: [front_door, corridor]
+  timeout_minutes: 30 # 0 disables automatic return, maximum 1440
+  # Mandatory periods follow the same time zone and day numbering as detection_schedule.
+  # Closing a break summary never hides scheduled alerts.
+  periods:
+    - enabled: true
+      cameras: ["*"] # All accessible cameras with detection enabled
+      days: [0, 1, 2, 3, 4, 5, 6]
+      start: "20:00"
+      end: "08:00"
+
 # Optional: Weekly object detection schedule (default: []).
 # Use ui.timezone or the server's local time if unset.
 # Detection runs within the union of enabled windows and stops outside them.

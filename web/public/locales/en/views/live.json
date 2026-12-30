@@ -1,4 +1,14 @@
 {
+  "guard": {
+    "required": "Scheduled alerts",
+    "active": "Away mode",
+    "summary": "While away",
+    "unread": "Unread",
+    "failed": "Unable to refresh guard alerts",
+    "close": "Close summary",
+    "started": "Away mode started",
+    "ended": "Away mode ended"
+  },
   "documentTitle": {
     "default": "Live - Frigate",
     "withCamera": "{{camera}} - Live - Frigate"
