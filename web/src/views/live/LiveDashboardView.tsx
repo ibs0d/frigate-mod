@@ -428,6 +428,14 @@ export default function LiveDashboardView({
       )}
       ref={containerRef}
     >
+      {guard.notice && (
+        <div
+          role="status"
+          className="pointer-events-none fixed inset-x-4 top-5 z-50 mx-auto w-fit max-w-lg rounded-lg border bg-background px-4 py-3 text-center text-sm font-medium shadow-lg"
+        >
+          {guard.notice}
+        </div>
+      )}
       {isMobile && (
         <div className="relative flex h-11 items-center justify-between">
           <Logo className="absolute inset-x-1/2 h-8 -translate-x-1/2" />

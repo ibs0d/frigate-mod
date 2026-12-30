@@ -73,6 +73,7 @@ def require_admin_by_default():
         # Authenticated user endpoints (allow_any_authenticated)
         "/profile",
         "/profiles",
+        "/guard_cards",
         # Public info endpoints (allow_public)
         "/",
         "/version",

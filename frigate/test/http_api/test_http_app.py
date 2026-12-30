@@ -27,6 +27,23 @@ class TestHttpApp(BaseTestHttp):
             response_json = response.json()
             assert response_json == self.test_stats
 
+    def test_guard_cards_access_with_default_admin_check(self):
+        app = super().create_app(enforce_default_admin=True)
+        app.frigate_config.guard_cards.enabled = True
+        app.frigate_config.guard_cards.away_cameras = ["front_door", "private"]
+        with AuthTestClient(app) as client:
+            response = client.get(
+                "/guard_cards",
+                headers={"remote-user": "guard", "remote-role": "vahta"},
+            )
+            assert response.status_code == 200
+            assert response.json()["away"] == ["front_door"]
+            anonymous = client.get(
+                "/guard_cards",
+                headers={"remote-user": "anonymous", "remote-role": "viewer"},
+            )
+            assert anonymous.status_code == 401
+
     def test_recordings_storage_requires_admin(self):
         stats = Mock(spec=StatsEmitter)
         stats.get_latest_stats.return_value = self.test_stats
