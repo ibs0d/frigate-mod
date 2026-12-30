@@ -111,15 +111,23 @@ export function useGuardCards(
     )
       store();
   }, [response, savedPeriod, store]);
-  const canToggle = !!cameras.length && !blocked && saved?.key === key;
+  const [notice, setNotice] = useState<{ message: string }>();
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(undefined), 5000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+  // Reserve the grid gesture even while settings load. Otherwise LivePlayer
+  // handles the same auxclick by opening the camera in another tab.
+
   function intercept(e: MouseEvent<HTMLDivElement>) {
     if (
-      !canToggle ||
+      !username ||
       e.button !== 1 ||
       !e.currentTarget.contains(e.target as Node) ||
-      (e.target as Element).closest(
-        "a,button,input,select,[data-alert-cards],[role=dialog]",
-      )
+      (e.target as Element).closest("[data-alert-cards]") ||
+      (!(e.target as Element).closest("[data-camera]") &&
+        (e.target as Element).closest("a,button,input,select,[role=dialog]"))
     )
       return false;
     e.preventDefault();
@@ -128,6 +136,16 @@ export function useGuardCards(
   }
   function toggle(e: MouseEvent<HTMLDivElement>) {
     if (!intercept(e)) return;
+    if (blocked) return;
+    if (!response || saved?.key !== key) {
+      setNotice({ message: t(error ? "failed" : "loading") });
+      return;
+    }
+    if (!status || !cameras.length) {
+      setNotice({ message: t(!status ? "disabled" : "noCameras") });
+      return;
+    }
+    setNotice(undefined);
     const time = Date.now() / 1000 + offset;
     setNow(time);
     store(active && period ? { ...period, end: time } : { start: time });
@@ -200,6 +218,7 @@ export function useGuardCards(
     .map((v) => String(v).padStart(2, "0"))
     .join(":");
   return {
+    notice: notice?.message,
     managed: !!username && (!response || !!status),
     events,
     unread,
