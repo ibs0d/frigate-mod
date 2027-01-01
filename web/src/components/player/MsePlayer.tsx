@@ -314,7 +314,8 @@ function MSEPlayer({
             const end = sb.buffered.end(sb.buffered.length - 1) - 10;
             const start = sb.buffered.start(0);
             if (end - start > 1) {
-              sb.remove(start, end);
+              // Buffered ranges omit older audio outside the video range.
+              sb.remove(0, end);
               msRef.current?.setLiveSeekableRange(end, end + 10);
             }
           }

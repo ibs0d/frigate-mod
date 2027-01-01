@@ -26,7 +26,12 @@ class Source extends EventTarget {
     super();
     sources.push(this);
   }
-  addSourceBuffer = () => new EventTarget();
+  buffer = Object.assign(new EventTarget(), {
+    buffered: { length: 1, start: () => 5, end: () => 30 },
+    remove: vi.fn(),
+  });
+  addSourceBuffer = () => this.buffer;
+  setLiveSeekableRange = vi.fn();
 }
 
 let root: Root;
@@ -98,6 +103,24 @@ it("limits a pending detail connection to three retries then reports failure", (
   advance(60000);
   expect(sockets).toHaveLength(4);
   expect(failed).toHaveBeenCalledOnce();
+});
+
+it("trims older audio before the first overlapping video range", () => {
+  render();
+  act(() => {
+    sockets[0].open();
+    sources[0].dispatchEvent(new Event("sourceopen"));
+    sockets[0].dispatchEvent(
+      new MessageEvent("message", {
+        data: JSON.stringify({ type: "mse", value: "video/mp4" }),
+      }),
+    );
+  });
+  const buffer = sources[0].buffer;
+  act(() => {
+    buffer.dispatchEvent(new Event("updateend"));
+  });
+  expect(buffer.remove).toHaveBeenCalledWith(0, 20);
 });
 
 it("times out after eight seconds without a frame even after successful negotiation", () => {
