@@ -26,6 +26,7 @@ from peewee import SQL, fn, operator
 from pydantic import ValidationError
 
 from frigate.api.auth import (
+    _get_stream_owner_cameras,
     allow_any_authenticated,
     allow_public,
     get_allowed_cameras_for_filter,
@@ -298,11 +299,21 @@ async def genai_probe(request: Request, body: GenAIProbeBody):
 
 
 @router.get("/config", dependencies=[Depends(allow_any_authenticated())])
-def config(request: Request):
+def config(
+    request: Request,
+    allowed_cameras: list[str] = Depends(get_allowed_cameras_for_filter),
+):
     config_obj: FrigateConfig = request.app.frigate_config
     config: dict[str, dict[str, Any]] = config_obj.model_dump(
         mode="json", warnings="none", exclude_none=True
     )
+    allowed_set = set(allowed_cameras)
+    full_camera_access = set(config_obj.cameras).issubset(allowed_set)
+    config["cameras"] = {
+        name: camera
+        for name, camera in config["cameras"].items()
+        if name in allowed_set
+    }
     config["detectors"] = {
         name: detector.model_dump(mode="json", warnings="none", exclude_none=True)
         for name, detector in config_obj.detectors.items()
@@ -326,6 +337,8 @@ def config(request: Request):
             redact_credential(genai_cfg, "api_key")
 
     for camera_name, camera in request.app.frigate_config.cameras.items():
+        if camera_name not in allowed_set:
+            continue
         camera_dict = config["cameras"][camera_name]
 
         # redact onvif credentials
@@ -376,6 +389,14 @@ def config(request: Request):
         mode="json", warnings="none", exclude_none=True
     )
     for stream_name, stream in go2rtc.get("streams", {}).items():
+        # restricted roles only see streams used by their cameras
+        if (
+            not full_camera_access
+            and not _get_stream_owner_cameras(request, stream_name) & allowed_set
+        ):
+            config["go2rtc"]["streams"].pop(stream_name, None)
+            continue
+
         if stream is None:
             continue
         if isinstance(stream, str):
