@@ -3,12 +3,8 @@
     "loading": "Guard settings are loading. Middle-click again in a few seconds.",
     "disabled": "Away mode is off. Ask an administrator to enable Guard alert cards.",
     "noCameras": "No cameras available for away mode. Check the camera selection and guard permissions.",
-    "required": "Scheduled alerts",
     "active": "Away mode",
-    "summary": "While away",
-    "unread": "Unread",
     "failed": "Unable to refresh guard alerts",
-    "close": "Close summary",
     "started": "Away mode started",
     "ended": "Away mode ended"
   },

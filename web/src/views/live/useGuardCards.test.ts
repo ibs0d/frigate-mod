@@ -11,13 +11,13 @@ describe("guard cards", () => {
   it("limits daytime alerts to the selected camera and break", () => {
     expect(
       selectCards([], events, {}, ["door"], { start: 10, end: 18 }),
-    ).toEqual({ events: [door], unread: 1 });
+    ).toEqual({ events: [door] });
   });
   it("keeps mandatory alerts after a break and deduplicates shared alerts", () => {
     const starts = { door: 11, yard: 13 };
     expect(
       selectCards(events, events, starts, ["door"], { start: 10, end: 18 }),
-    ).toEqual({ events: [door, later, yard], unread: 1 });
+    ).toEqual({ events: [door, later, yard] });
     expect(selectCards(events, [], starts, ["door"]).events).toEqual([
       later,
       yard,
