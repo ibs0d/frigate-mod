@@ -82,7 +82,7 @@ it("toggles on a single middle click, keeps scheduled display and ignores card c
         <video onAuxClick={child} />
         <div data-alert-cards="" onAuxClick={child} />
         {guard.required ? "night" : ""}
-        {guard.active ? "away" : guard.period ? "summary" : ""}
+        {guard.active ? "away" : ""}
       </div>
     );
   }
@@ -109,7 +109,7 @@ it("toggles on a single middle click, keeps scheduled display and ignores card c
     expect(child).toHaveBeenCalledTimes(2);
     expect(container.textContent).toBe("nightaway");
     click("video");
-    expect(container.textContent).toBe("nightsummary");
+    expect(container.textContent).toBe("night");
   } finally {
     act(() => root.unmount());
     sessionStorage.removeItem("guard-away:test");

@@ -33,7 +33,6 @@ export function selectCards(
     : [];
   const ids = new Set(priority.map((e) => e.id));
   return {
-    unread: priority.length,
     events: [
       ...priority,
       ...scheduled.filter(
@@ -88,21 +87,19 @@ export function useGuardCards(
   const period = cameras.length ? savedPeriod : undefined;
   const active = !!period && !period.end;
   const offset = response?.offset ?? 0;
-  const [now, setNow] = useState(Date.now() / 1000);
-  useEffect(() => {
-    if (!active) return;
-    const id = setInterval(() => setNow(Date.now() / 1000 + offset), 1000);
-    return () => clearInterval(id);
-  }, [active, offset]);
   const timeout = status?.timeout ?? 0;
   useEffect(() => {
     if (!period || !active || !timeout) return;
     const end = period.start + timeout * 60;
-    if (now >= end) {
-      store({ ...period, end });
-      toast.info(t("ended"));
-    }
-  }, [period, active, timeout, now, store, t]);
+    const id = setTimeout(
+      () => {
+        store({ ...period, end });
+        toast.info(t("ended"));
+      },
+      Math.max(0, (end - offset) * 1000 - Date.now()),
+    );
+    return () => clearTimeout(id);
+  }, [period, active, timeout, offset, store, t]);
   useEffect(() => {
     if (
       savedPeriod &&
@@ -147,7 +144,6 @@ export function useGuardCards(
     }
     setNotice(undefined);
     const time = Date.now() / 1000 + offset;
-    setNow(time);
     store(active && period ? { ...period, end: time } : { start: time });
     toast.info(t(active ? "ended" : "started"));
   }
@@ -180,7 +176,6 @@ export function useGuardCards(
     data: away = [],
     mutate: refreshAway,
     error: awayError,
-    isLoading,
   } = useSWR<ReviewSegment[]>(
     period
       ? [
@@ -194,41 +189,25 @@ export function useGuardCards(
           },
         ]
       : null,
-    { refreshInterval: active ? 5000 : 0 },
+    {
+      refreshInterval: active ? 5000 : 0,
+      // Adding the end time changes the SWR key. Keep the visible cards
+      // until the final bounded response arrives, including on network errors.
+      keepPreviousData: true,
+    },
   );
   const refresh = useCallback(() => {
     void refreshScheduled();
     void refreshAway();
   }, [refreshScheduled, refreshAway]);
-  const { events, unread } = selectCards(
-    scheduled,
-    away,
-    starts,
-    cameras,
-    period,
-  );
-  const elapsed = period
-    ? Math.max(0, Math.floor((period.end ?? now) - period.start))
-    : 0;
-  const timer = [
-    Math.floor(elapsed / 3600),
-    Math.floor(elapsed / 60) % 60,
-    elapsed % 60,
-  ]
-    .map((v) => String(v).padStart(2, "0"))
-    .join(":");
+  const { events } = selectCards(scheduled, away, starts, cameras, period);
   return {
     notice: notice?.message,
     managed: !!username && (!response || !!status),
     events,
-    unread,
     refresh,
-    period,
     active,
-    timer,
     required: required.length > 0,
-    clear: () => store(),
-    isLoading,
     failed: !!username && !!(error || scheduledError || awayError),
     handlers: { onMouseDownCapture: intercept, onAuxClickCapture: toggle },
   };

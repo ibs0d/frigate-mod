@@ -40,7 +40,7 @@ import {
 import useSWR from "swr";
 import DraggableGridLayout from "./DraggableGridLayout";
 import { IoClose } from "react-icons/io5";
-import { LuLayoutDashboard } from "react-icons/lu";
+import { LuBellRing, LuLayoutDashboard } from "react-icons/lu";
 import { cn } from "@/lib/utils";
 import {
   AudioState,
@@ -510,27 +510,24 @@ export default function LiveDashboardView({
               onViewed={updateEvents}
             />
           )}
-          {(guard.required || guard.period || guard.failed) && (
+          {guard.active && !covered && (
             <div
               role="status"
-              className="sticky top-0 z-20 mb-2 flex flex-wrap items-center gap-4 rounded-md bg-background px-3 py-1 text-sm font-medium"
+              className="pointer-events-none fixed bottom-4 right-4 z-40 rounded-full bg-black/70 p-2 text-amber-300 opacity-75 shadow-md"
             >
-              {guard.required && <span>{t("guard.required")}</span>}
-              {guard.period && (
-                <span className="text-amber-600 dark:text-amber-400">
-                  {t(guard.active ? "guard.active" : "guard.summary")} ·{" "}
-                  {guard.timer} · {t("guard.unread")}{" "}
-                  {guard.isLoading || guard.failed ? "…" : guard.unread}
-                </span>
-              )}
-              {guard.failed && (
-                <span className="text-danger">{t("guard.failed")}</span>
-              )}
-              {guard.period && !guard.active && (
-                <Button size="sm" onClick={guard.clear}>
-                  {t("guard.close")}
-                </Button>
-              )}
+              <LuBellRing
+                aria-hidden
+                className="size-5 motion-safe:animate-pulse"
+              />
+              <span className="sr-only">{t("guard.active")}</span>
+            </div>
+          )}
+          {guard.failed && !covered && (
+            <div
+              role="alert"
+              className="pointer-events-none fixed bottom-16 right-4 z-40 rounded-md bg-background/90 px-3 py-1 text-sm text-danger"
+            >
+              {t("guard.failed")}
             </div>
           )}
           {events.length > 0 && (

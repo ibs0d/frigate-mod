@@ -304,7 +304,7 @@ guard_cards:
   away_cameras: [front_door, corridor]
   timeout_minutes: 30 # 0 disables automatic return, maximum 1440
   # Mandatory periods follow the same time zone and day numbering as detection_schedule.
-  # Closing a break summary never hides scheduled alerts.
+  # Ending a break keeps its unreviewed cards visible and leaves scheduled alerts running.
   periods:
     - enabled: true
       cameras: ["*"] # All accessible cameras with detection enabled
