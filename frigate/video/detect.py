@@ -2,8 +2,9 @@
 
 import logging
 import queue
+import random
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from multiprocessing import Queue
 from multiprocessing.synchronize import Event as MpEvent
 from typing import Any
@@ -190,7 +191,9 @@ def process_frames(
     region_grid: list[list[dict[str, Any]]],
     exit_on_empty: bool = False,
 ):
-    next_region_update = get_tomorrow_at_time(2)
+    # Spread daily grid requests across the hour on the shared dispatcher.
+    region_update_offset = timedelta(seconds=random.randrange(3600))
+    next_region_update = get_tomorrow_at_time(2) + region_update_offset
     config_subscriber = CameraConfigUpdateSubscriber(
         None,
         {camera_config.name: camera_config},
@@ -245,6 +248,10 @@ def process_frames(
             )
             prev_enabled = camera_enabled
 
+            # Camera disable bypasses normal per-object deregistration.
+            for object_id in object_tracker.tracked_objects:
+                object_tracker.stationary_classifier.forget(object_id)
+
             # Clear norfair's dictionaries
             object_tracker.tracked_objects.clear()
             object_tracker.disappeared.clear()
@@ -265,7 +272,7 @@ def process_frames(
 
         if datetime.now().astimezone(UTC) > next_region_update:
             region_grid = requestor.send_data(REQUEST_REGION_GRID, camera_config.name)
-            next_region_update = get_tomorrow_at_time(2)
+            next_region_update = get_tomorrow_at_time(2) + region_update_offset
 
         try:
             if exit_on_empty:

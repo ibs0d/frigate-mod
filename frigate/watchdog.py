@@ -1,4 +1,3 @@
-import datetime
 import logging
 import threading
 import time
@@ -85,7 +84,7 @@ class FrigateWatchdog(threading.Thread):
             exitcode,
         )
 
-        now = datetime.datetime.now().timestamp()
+        now = time.monotonic()
 
         if entry.is_restarting_too_fast(now):
             logger.error(
@@ -114,7 +113,7 @@ class FrigateWatchdog(threading.Thread):
     def run(self) -> None:
         time.sleep(10)
         while not self.stop_event.wait(10):
-            now = datetime.datetime.now().timestamp()
+            now = time.monotonic()
 
             # check the detection processes
             for detector in self.detectors.values():
