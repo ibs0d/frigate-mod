@@ -1,4 +1,3 @@
-import datetime
 import logging
 import queue
 import threading
@@ -165,9 +164,9 @@ class DetectorRunner(FrigateProcess):
                 logger.warning(f"Failed to get frame {connection_id} from SHM")
                 continue
 
-            # detect and send the output
-            self.start_time.value = datetime.datetime.now().timestamp()
+            # Use the watchdog's clock so wall clock adjustments cannot trigger restarts.
             mono_start = time.monotonic()
+            self.start_time.value = mono_start
             detections = object_detector.detect_raw(input_frame)
             duration = time.monotonic() - mono_start
             frame_manager.close(connection_id)
@@ -353,9 +352,23 @@ class ObjectDetectProcess:
         logging.info("Detection process has exited...")
 
     def start_or_restart(self) -> None:
-        self.detection_start.value = 0.0  # type: ignore[attr-defined]
+        stalled_start = self.detection_start.value  # type: ignore[attr-defined]
         if (self.detect_process is not None) and self.detect_process.is_alive():
-            self.stop()
+            logging.info("Waiting for detection process to exit gracefully...")
+            self.detect_process.join(timeout=30)
+            if self.detect_process.exitcode is None:
+                # A recovered detector may already be handling another frame.
+                current_start = self.detection_start.value  # type: ignore[attr-defined]
+                if current_start == 0.0 or current_start != stalled_start:
+                    logging.info("Detection process recovered before restart")
+                    return
+
+                logging.info("Detection process didn't exit. Force killing...")
+                self.detect_process.kill()
+                self.detect_process.join()
+            logging.info("Detection process has exited...")
+
+        self.detection_start.value = 0.0  # type: ignore[attr-defined]
 
         # Async path for MemryX
         if self.detector_config.type == "memryx":
