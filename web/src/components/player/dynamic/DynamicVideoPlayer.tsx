@@ -130,35 +130,46 @@ export default function DynamicVideoPlayer({
 
   const [isLoading, setIsLoading] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
-  const [loadingTimeout, setLoadingTimeout] = useState<NodeJS.Timeout>();
+  const loadingTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
 
   // Don't set source until recordings load - we need accurate startPosition
   // to avoid hls.js clamping to video end when startPosition exceeds duration
   const [source, setSource] = useState<HlsSource | undefined>(undefined);
 
-  // start at correct time
+  // Only one timer may hide playback while a source or seek is pending.
+  const scheduleLoading = useCallback(() => {
+    clearTimeout(loadingTimeout.current);
+    loadingTimeout.current = setTimeout(() => setIsLoading(true), 1000);
+  }, []);
 
   useEffect(() => {
     if (!isScrubbing) {
-      setLoadingTimeout(setTimeout(() => setIsLoading(true), 1000));
+      scheduleLoading();
     }
-
-    return () => {
-      if (loadingTimeout) {
-        clearTimeout(loadingTimeout);
-      }
-    };
-    // we only want trigger when scrubbing state changes
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [camera, isScrubbing]);
+    return () => clearTimeout(loadingTimeout.current);
+  }, [camera, isScrubbing, scheduleLoading]);
 
   const onPlayerLoaded = useCallback(() => {
-    if (!controller || !startTimestamp) {
+    if (!controller || startTimestamp === undefined) {
       return;
     }
 
-    controller.seekToTimestamp(startTimestamp, true);
-  }, [startTimestamp, controller]);
+    // On natural hour advance the previous seek target is stale. Chrome
+    // may suspend muted autoplay while the new source is hidden.
+    if (
+      startTimestamp < timeRange.after ||
+      startTimestamp >= timeRange.before
+    ) {
+      if (!isScrubbing) {
+        controller.play();
+      }
+      return;
+    }
+
+    controller.seekToTimestamp(startTimestamp, !isScrubbing);
+  }, [startTimestamp, controller, timeRange, isScrubbing]);
 
   const onTimeUpdate = useCallback(
     (time: number) => {
@@ -289,7 +300,7 @@ export default function DynamicVideoPlayer({
       playerRef.current.autoplay = !isScrubbing;
     }
 
-    setLoadingTimeout(setTimeout(() => setIsLoading(true), 1000));
+    scheduleLoading();
 
     controller.newPlayback({
       recordings: recordings ?? [],
@@ -358,9 +369,7 @@ export default function DynamicVideoPlayer({
               playerRef.current?.pause();
             }
 
-            if (loadingTimeout) {
-              clearTimeout(loadingTimeout);
-            }
+            clearTimeout(loadingTimeout.current);
 
             setNoRecording(false);
           }}
