@@ -28,6 +28,7 @@ from frigate.util.object import box_inside
 from frigate.util.velocity import calculate_real_world_speed
 
 logger = logging.getLogger(__name__)
+DEFAULT_OBJECT_THRESHOLD = FilterConfig().threshold
 
 
 # In most cases objects that loiter in a loitering zone should alert,
@@ -120,7 +121,17 @@ class TrackedObject:
         if not self.false_positive:
             return False
 
-        threshold = self.camera_config.objects.filters[self.obj_data["label"]].threshold
+        # A live config update can replace filters while old tracks are in flight.
+        objects = self.camera_config.objects
+        label = self.obj_data["label"]
+        if label not in objects.track:
+            return True
+
+        # Match the default applied to tracked labels during config parsing.
+        settings = objects.filters.get(label)
+        threshold = (
+            settings.threshold if settings is not None else DEFAULT_OBJECT_THRESHOLD
+        )
         return self.computed_score < threshold
 
     def compute_score(self) -> float:
